@@ -1,0 +1,8 @@
+{
+  "name": "nokia-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phone-friendly gateway between a Nokia S60v5 J2ME WhatsApp client and OpenWA",
+  "scripts": { "start": "node src/server.js" }
+}

@@ -1,0 +1,14 @@
+# This folder also holds other projects (pilite, pisip, telegram, ucbrowser-re) and the 200 MB build toolchain
+# (tools/: Zulu JDK 8 + CLDC/MIDP stubs + ProGuard). Only the NokiaWA WhatsApp project is tracked here.
+/*
+!/.gitignore
+!/README.md
+!/app/
+!/backend/
+
+.DS_Store
+/app/build/
+/app/dist/
+/backend/data/
+/backend/.env
+node_modules/

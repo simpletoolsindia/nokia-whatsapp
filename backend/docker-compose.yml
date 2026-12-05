@@ -1,0 +1,62 @@
+# Nokia 5800 WhatsApp backend — separate from ~/bizbot (personal number, own OpenWA instance).
+# Deployed at ~/services/nokia-wa on homelab.local. Secrets in .env (OPENWA_API_KEY).
+x-logging: &logging
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  openwa:
+    image: ghcr.io/rmyndharis/openwa:0.31.0   # same pinned build as bizbot; read the CHANGELOG before upgrading
+    container_name: nokia-openwa
+    restart: unless-stopped
+    <<: *logging
+    ports: ["127.0.0.1:2786:2785"]           # dashboard only via: ssh -L 2786:127.0.0.1:2786 homelab.local
+    environment:
+      - TZ=Asia/Kolkata
+      - PORT=2785
+      - NODE_ENV=production
+      - ENABLE_SWAGGER=true
+      - CSP_UPGRADE_INSECURE_REQUESTS=false
+      - ENGINE_TYPE=baileys
+      - AUTO_START_SESSIONS=true
+      - BAILEYS_MARK_ONLINE_ON_CONNECT=false   # keep notifications on your main phone
+      - BAILEYS_SYNC_FULL_HISTORY=false
+      - RESOLVE_LID_TO_PHONE=true
+      - UPDATE_CHECK_ENABLED=false
+      - SSRF_ALLOWED_HOSTS=bridge,nokia-bridge
+      - WEBHOOK_MEDIA_INLINE_MAX_BYTES=0
+    volumes: ["./data/openwa:/app/data"]
+    mem_limit: 768m
+    networks: [nokia]
+
+  bridge:
+    build: ./bridge
+    image: nokia-bridge:local
+    container_name: nokia-bridge
+    restart: unless-stopped
+    <<: *logging
+    ports: ["8260:8260"]                      # LAN + Cloudflare tunnel (wa.simpletools.in → http://localhost:8260)
+    environment:
+      - TZ=Asia/Kolkata
+      - OPENWA_URL=http://openwa:2785
+      - OPENWA_API_KEY=${OPENWA_API_KEY}
+      - SESSION_NAME=personal
+      - HOOK_URL=http://bridge:8260/hook
+      - ALLOW_REMOTE_PAIR=1
+      # guaranteed-notification SMS fallback (see README) — set these in .env
+      - SMS_URL=${SMS_URL:-}
+      - SMS_USER=${SMS_USER:-}
+      - SMS_PASS=${SMS_PASS:-}
+      - SMS_TO=${SMS_TO:-}
+      - SMS_WAKE_PORT=${SMS_WAKE_PORT:-16010}
+      - SMS_SIM=${SMS_SIM:-}
+      - SMS_MAX_PER_DAY=${SMS_MAX_PER_DAY:-60}
+      - SMS_MIN_GAP_SEC=${SMS_MIN_GAP_SEC:-120}
+      - ACK_MSG_SEC=${ACK_MSG_SEC:-30}
+      - ACK_CALL_SEC=${ACK_CALL_SEC:-8}
+    volumes: ["./data/bridge:/app/data"]
+    mem_limit: 384m
+    depends_on: [openwa]
+    networks: [nokia]
+
+networks:
+  nokia: {}
