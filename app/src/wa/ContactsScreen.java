@@ -8,12 +8,19 @@ import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.TextBox;
 import javax.microedition.lcdui.TextField;
 
-/** WhatsApp's "Select contact": search, "New chat by number", then contacts A→Z. Tap one to open the chat. */
+/**
+ * WhatsApp's "Select contact": search, "New chat by number", then contacts A→Z. Tap one to open the chat.
+ * Keypad phones: just type to filter (backspace deletes), Navi to pick, Fire to open, green key to phone.
+ */
 final class ContactsScreen extends Screen implements CommandListener {
-    static final int ROW_H = 64;
+    final int ROW_H = UI.c(Math.max(UI.BOLD.getHeight() + UI.SMALL.getHeight() + 12, 40), 64);
+    final int AX = UI.c(22, 38), AR = UI.c(ROW_H / 2 - 5, 22), TX = UI.c(44, 76);
 
     private Vector shown = new Vector();
     private String query = "";
+
+    void keysOn() { if (focus < 0) focus = 0; }
+    boolean busy() { return menuOpen() || query.length() > 0; }
     private int focus = -1;
     private TextBox searchBox;
     private final Command cFind = new Command("Search", Command.OK, 1);
@@ -51,7 +58,7 @@ final class ContactsScreen extends Screen implements CommandListener {
         }
         shown = out;
         scrollY = 0;
-        focus = -1;
+        focus = UI.KEYPAD ? (out.size() > 0 && query.length() > 0 ? 1 : 0) : -1;
     }
 
     int viewTop() { return UI.HEADER_H; }
@@ -64,45 +71,50 @@ final class ContactsScreen extends Screen implements CommandListener {
         g.setClip(0, top, w, h - top);
         // row 0: new chat by number
         int y = top - scrollY;
-        if (focus == 0) { g.setColor(UI.PRESSED); g.fillRect(0, y, w, ROW_H); }
-        UI.circle(g, 38, y + ROW_H / 2, 22, UI.GREEN_DARK);
-        UI.drawIcon(g, "phone_w", 38, y + ROW_H / 2);
+        if (focus == 0) { g.setColor(UI.focusBg()); g.fillRect(0, y, w, ROW_H); }
+        UI.circle(g, AX, y + ROW_H / 2, AR, UI.GREEN_DARK);
+        UI.drawIcon(g, "phone_w", AX, y + ROW_H / 2);
         g.setFont(UI.BOLD);
         g.setColor(UI.TEXT);
-        g.drawString("New chat by number", 76, y + (ROW_H - UI.BOLD.getHeight()) / 2, Graphics.LEFT | Graphics.TOP);
+        g.drawString("New chat by number", TX, y + (ROW_H - UI.BOLD.getHeight()) / 2, Graphics.LEFT | Graphics.TOP);
         Vector list = shown;
         if (list.size() == 0) {
             g.setFont(UI.TEXTF);
             g.setColor(UI.GRAY);
             String msg = m.contactsLoading ? "Loading contacts..." : query.length() > 0 ? "No contacts match \"" + query + "\"" : "No contacts - use Refresh";
-            g.drawString(msg, w / 2, y + ROW_H + 40, Graphics.HCENTER | Graphics.TOP);
+            g.drawString(UI.fit(msg, UI.TEXTF, w - 16), w / 2, y + ROW_H + UI.c(14, 40), Graphics.HCENTER | Graphics.TOP);
         }
         for (int i = 0; i < list.size(); i++) {
             int ry = top + (i + 1) * ROW_H - scrollY;
             if (ry + ROW_H < top || ry > h) continue;
             Contact c = (Contact) list.elementAt(i);
-            if (focus == i + 1) { g.setColor(UI.PRESSED); g.fillRect(0, ry, w, ROW_H); }
-            UI.avatar(g, 38, ry + ROW_H / 2, 22, c.name, false);
+            if (focus == i + 1) { g.setColor(UI.focusBg()); g.fillRect(0, ry, w, ROW_H); }
+            UI.avatar(g, AX, ry + ROW_H / 2, AR, c.name, false);
+            int ny = ry + UI.c(5, 10);
             g.setFont(UI.BOLD);
             g.setColor(UI.TEXT);
-            g.drawString(UI.fit(c.name, UI.BOLD, w - 90), 76, ry + 10, Graphics.LEFT | Graphics.TOP);
+            g.drawString(UI.fit(c.name, UI.BOLD, w - TX - 12), TX, ny, Graphics.LEFT | Graphics.TOP);
             g.setFont(UI.SMALL);
             g.setColor(UI.GRAY);
-            g.drawString(c.phone.length() > 0 ? "+" + c.phone : "", 76, ry + 14 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+            g.drawString(c.phone.length() > 0 ? "+" + c.phone : "", TX, ny + UI.c(2, 4) + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
             g.setColor(UI.LIGHT_GRAY);
-            g.drawLine(76, ry + ROW_H - 1, w, ry + ROW_H - 1);
+            g.drawLine(TX, ry + ROW_H - 1, w, ry + ROW_H - 1);
         }
         g.setClip(0, 0, w, h);
         // header
         UI.header(g, w, UI.HEADER_H);
-        UI.backArrow(g, 18, UI.HEADER_H / 2, 0xFFFFFF);
+        int hx = UI.KEYPAD ? 8 : 44, hy = UI.c(4, 7);
+        if (!UI.KEYPAD) UI.backArrow(g, 18, UI.HEADER_H / 2, 0xFFFFFF);
         g.setFont(UI.BOLD);
         g.setColor(0xFFFFFF);
-        g.drawString(query.length() > 0 ? UI.fit("\"" + query + "\"", UI.BOLD, w - 130) : "Select contact", 44, 7, Graphics.LEFT | Graphics.TOP);
+        String title = query.length() > 0 ? "\"" + query + (UI.KEYPAD ? "_" : "") + "\"" : UI.KEYPAD ? "Select contact - type to search" : "Select contact";
+        g.drawString(UI.fit(title, UI.BOLD, w - hx - (UI.KEYPAD ? 8 : 86)), hx, hy, Graphics.LEFT | Graphics.TOP);
         g.setFont(UI.SMALL);
         g.setColor(UI.HEADER_SUB);
-        String sub = m.contactsLoading ? "loading..." : list.size() + " contact" + (list.size() == 1 ? "" : "s") + (query.length() > 0 ? " - tap X to clear" : "");
-        g.drawString(sub, 44, 9 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+        String sub = m.contactsLoading ? "loading..." : list.size() + " contact" + (list.size() == 1 ? "" : "s")
+            + (query.length() > 0 ? (UI.KEYPAD ? " - backspace to edit" : " - tap X to clear") : "");
+        g.drawString(sub, hx, hy + 2 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+        if (UI.KEYPAD) return;
         if (query.length() > 0) UI.cross(g, w - 64, UI.HEADER_H / 2, 0xFFFFFF);
         // magnifier
         g.setColor(0xFFFFFF);
@@ -159,6 +171,24 @@ final class ContactsScreen extends Screen implements CommandListener {
     }
 
     void fire() { if (focus >= 0) open(focus); else search(); }
+
+    /** QWERTY: letters filter the list live; backspace edits; Enter opens the focused row. */
+    boolean typed(int ch) {
+        if (ch == 10 || ch == 13) { fire(); return true; }
+        if (ch == BACKSPACE) {
+            if (query.length() == 0) return false;
+            query = query.substring(0, query.length() - 1);
+        } else if (ch >= 32) query += (char) ch;
+        else return false;
+        filter();
+        return true;
+    }
+
+    void callKey() {
+        if (focus < 1 || focus - 1 >= shown.size()) return;
+        Contact c = (Contact) shown.elementAt(focus - 1);
+        if (c.phone.length() == 0 || !m.dial(c.phone)) toast("Can't call this contact");
+    }
 
     void back() { m.backToList(); }
 

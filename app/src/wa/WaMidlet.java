@@ -59,7 +59,7 @@ public class WaMidlet extends MIDlet implements CommandListener, Runnable {
 
     private Form setupForm, settingsForm;
     private TextField fServer, fCode, fName;
-    private ChoiceGroup gAlerts, gBg, gSave, gRemind;
+    private ChoiceGroup gAlerts, gBg, gSave, gRemind, gLayout;
     private TextBox newChatBox;
 
     // ------------------------------------------------------------------ lifecycle
@@ -462,7 +462,12 @@ public class WaMidlet extends MIDlet implements CommandListener, Runnable {
         if (st.getBool("snd", true)) Sound.chime();
         if (!fg && st.getBool("popup", true)) {
             if (MsgPopup.count() > 0) MsgPopup.popUp(this); else bringToFront();
-        } else if (fg && !popupUp && cur instanceof Screen) ((Screen) cur).toast(line);
+        } else if (fg && !popupUp && UI.KEYPAD && st.getBool("popup", true) && MsgPopup.count() > 0
+                && cur instanceof Screen && !((Screen) cur).busy()) {
+            MsgPopup.popUp(this); // keyboard phones: the SMS-style popup inside the app too (Fire opens the chat)
+        } else if (fg && !popupUp && cur instanceof Screen) {
+            ((Screen) cur).toast(line + (UI.KEYPAD && MsgPopup.count() > 0 ? "  (Options > New messages)" : ""));
+        }
         buzz(fg ? 0 : 600);
         MsgPopup.scheduleReminder(this, true);
     }
@@ -528,11 +533,16 @@ public class WaMidlet extends MIDlet implements CommandListener, Runnable {
         gSave = new ChoiceGroup("Save photos & videos to", ChoiceGroup.EXCLUSIVE,
                 new String[] { "Memory card (E:)", "Phone memory (C:)", "Ask every time" }, null);
         gSave.setSelectedIndex(Saver.pref(this), true);
+        gLayout = new ChoiceGroup("Screen layout", ChoiceGroup.EXCLUSIVE, new String[] {
+                "Automatic (this phone: " + (UI.detectedKeys ? "keyboard" : "touch") + ")",
+                "Keyboard + Navi key (E72, E71, E63)", "Touch screen (5800, N97)" }, null);
+        gLayout.setSelectedIndex(Math.max(0, Math.min(2, st.getInt("layout", UI.AUTO))), true);
         fServer = new TextField("Server", api.base, 120, TextField.URL);
         settingsForm.append(gAlerts);
         settingsForm.append(gRemind);
         settingsForm.append(gBg);
         settingsForm.append(gSave);
+        settingsForm.append(gLayout);
         settingsForm.append(fServer);
         settingsForm.append(new StringItem("Tip", "Keep WhatsApp running in the background (red key, Back, or menu > Run in background) so messages and calls ring. Exit from the menu stops notifications."));
         settingsForm.append(new StringItem("Device", st.get("dev", "-") + "  " + myName()));
@@ -550,6 +560,10 @@ public class WaMidlet extends MIDlet implements CommandListener, Runnable {
         int i = gBg.getSelectedIndex();
         st.put("bg", i == 1 ? 15 : i == 2 ? 30 : i == 3 ? 60 : 0);
         st.put("saveTo", gSave.getSelectedIndex());
+        int lay = gLayout.getSelectedIndex();
+        st.put("layout", lay);
+        UI.setKeypad(lay == UI.FORCE_KEYS || (lay == UI.AUTO && UI.detectedKeys));
+        if (UI.KEYPAD) chatList.keysOn();
         int ri = gRemind.getSelectedIndex();
         st.put("remind", ri == 1 ? 2 : ri == 2 ? 5 : ri == 3 ? 15 : 0);
         if (st.getInt("remind", 0) == 0) MsgPopup.cancelReminder();

@@ -15,9 +15,14 @@ import javax.microedition.lcdui.TextField;
  * message, counts unread ones ("3 new messages", ◀ 2 of 3 ▶), and lets you Reply without opening the app, Open the
  * chat, or Mark read. Close keeps them unread (like Exit on an SMS note) and returns to what you were doing.
  * Optional reminders re-alert while messages stay unread.
+ * Keypad phones (E72): Fire = Reply (or just start typing), Navi left/right = previous/next, Options = Open / Mark
+ * read / Mark all read, right softkey = Close, green key = phone the sender.
  */
 final class MsgPopup extends Screen implements CommandListener {
-    static final int MAX = 30, FOOT_H = 128, MAX_REMINDERS = 3;
+    static final int MAX = 30, MAX_REMINDERS = 3;
+    /** Sender row and footer heights: touch layout has big buttons; keypad uses softkeys and a "2 of 3" line. */
+    private final int SENDER_H = UI.c(UI.BOLD.getHeight() + UI.SMALL.getHeight() + 12, 74);
+    private int footH() { return UI.KEYPAD ? UI.SMALL_BOLD.getHeight() + 10 : 128; }
 
     private static final class Note {
         Chat chat;
@@ -151,8 +156,8 @@ final class MsgPopup extends Screen implements CommandListener {
         }
     }
 
-    int viewTop() { return UI.HEADER_H + 74; }
-    int viewBottom() { return getHeight() - FOOT_H; }
+    int viewTop() { return UI.HEADER_H + SENDER_H; }
+    int viewBottom() { return bottom() - footH(); }
     int contentHeight() { return lines == null ? 0 : lines.size() * UI.TEXTF.getHeight() + 28; }
 
     void draw(Graphics g, int w, int h) {
@@ -164,26 +169,27 @@ final class MsgPopup extends Screen implements CommandListener {
         UI.header(g, w, UI.HEADER_H);
         g.setFont(UI.BOLD);
         g.setColor(0xFFFFFF);
-        g.drawString("WhatsApp", 16, 7, Graphics.LEFT | Graphics.TOP);
+        int hx = UI.c(8, 16), hy = UI.c(4, 7);
+        g.drawString("WhatsApp", hx, hy, Graphics.LEFT | Graphics.TOP);
         g.setFont(UI.SMALL);
         g.setColor(UI.HEADER_SUB);
-        g.drawString(total == 1 ? "1 new message" : total + " new messages", 16, 9 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
-        UI.cross(g, w - 24, UI.HEADER_H / 2, 0xFFFFFF);
+        g.drawString(total == 1 ? "1 new message" : total + " new messages", hx, hy + 2 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+        if (!UI.KEYPAD) UI.cross(g, w - 24, UI.HEADER_H / 2, 0xFFFFFF);
         if (n == null) return;
 
         // sender
-        int sy = UI.HEADER_H + 10;
-        UI.avatar(g, 40, sy + 26, 26, n.author.length() > 0 ? n.author : n.chat.name, n.chat.group && n.author.length() == 0);
+        int sy = UI.HEADER_H + UI.c(4, 10), ar = UI.c(SENDER_H / 2 - 5, 26), ax = UI.c(8 + ar, 40), nx = UI.c(ax + ar + 10, 78);
+        UI.avatar(g, ax, sy + UI.c(SENDER_H / 2 - 4, 26), ar, n.author.length() > 0 ? n.author : n.chat.name, n.chat.group && n.author.length() == 0);
         g.setFont(UI.BOLD);
         g.setColor(UI.TEXT);
         String time = UI.hm(n.ts);
         int tw = UI.SMALL.stringWidth(time) + 16;
-        g.drawString(UI.fit(n.author.length() > 0 ? n.author : n.chat.name, UI.BOLD, w - 80 - tw), 78, sy + 6, Graphics.LEFT | Graphics.TOP);
+        g.drawString(UI.fit(n.author.length() > 0 ? n.author : n.chat.name, UI.BOLD, w - nx - tw), nx, sy + UI.c(2, 6), Graphics.LEFT | Graphics.TOP);
         g.setFont(UI.SMALL);
         g.setColor(UI.GRAY);
         g.drawString(time, w - 12, sy + 8, Graphics.RIGHT | Graphics.TOP);
         String sub = n.author.length() > 0 ? "in " + n.chat.name : n.chat.phone().length() > 0 ? "+" + n.chat.phone() : "";
-        g.drawString(UI.fit(sub, UI.SMALL, w - 90), 78, sy + 10 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+        g.drawString(UI.fit(sub, UI.SMALL, w - nx - 12), nx, sy + UI.c(4, 10) + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
 
         // message bubble (scrolls when long)
         int top = viewTop(), bottom = viewBottom();
@@ -209,8 +215,17 @@ final class MsgPopup extends Screen implements CommandListener {
             g.drawString(scrollY < maxScroll() ? "more v" : "", w - 22, top + bh - 4, Graphics.RIGHT | Graphics.BOTTOM);
         }
 
+        if (UI.KEYPAD) { // footer: "< 2 of 3 >  Fire: open  Type: reply"
+            int fy = viewBottom() + 4;
+            g.setFont(UI.SMALL_BOLD);
+            g.setColor(UI.GRAY);
+            if (total > 1) g.drawString((cur > 0 ? "< " : "  ") + (cur + 1) + " of " + total + (cur < total - 1 ? " >" : "  "), 10, fy, Graphics.LEFT | Graphics.TOP);
+            g.setColor(UI.TEAL);
+            g.drawString("Fire: open   Type: reply", w - 10, fy, Graphics.RIGHT | Graphics.TOP);
+            return;
+        }
         // footer: ◀ 2 of 3 ▶, then Reply / Open / Mark read
-        int fy = h - FOOT_H;
+        int fy = h - footH();
         if (total > 1) {
             g.setFont(UI.SMALL_BOLD);
             g.setColor(UI.GRAY);
@@ -246,7 +261,7 @@ final class MsgPopup extends Screen implements CommandListener {
         int w = getWidth(), h = getHeight();
         if (y < UI.HEADER_H) { if (x > w - 60) close(); return; }
         if (y >= h - 76) { act(Math.min(2, Math.max(0, (x - 8) * 3 / (w - 16)))); return; }
-        if (y >= h - FOOT_H && y < h - 76) {
+        if (y >= h - footH() && y < h - 76) {
             if (x < w / 3) step(-1); else if (x > w * 2 / 3) step(1);
         }
     }
@@ -263,10 +278,33 @@ final class MsgPopup extends Screen implements CommandListener {
         if (to != cur) { cur = to; scrollY = 0; repaint(); }
     }
 
-    void fire() { act(0); }
+    /** Fire = open the chat (like "Show" on an SMS); typing or Enter starts a reply. */
+    void fire() { act(1); }
+    boolean busy() { return true; }
     void back() { close(); }
+    String leftLabel() { return "Options"; }
+    String rightLabel() { return "Close"; }
 
-    String[] menuItems() { return new String[] { "Reply", "Open chat", "Mark as read", "Mark all read", "Close" }; }
+    /** QWERTY: typing a letter starts the reply with it, like answering an SMS. */
+    boolean typed(int ch) {
+        Note n = note();
+        if (n == null || ch < 32) return false;
+        if (replyTo != n) draft = "";
+        replyTo = n;
+        draft += (char) ch;
+        reply(n);
+        return true;
+    }
+
+    void callKey() {
+        Note n = note();
+        if (n == null) return;
+        String ph = n.chat.phone();
+        if (ph.length() == 0) toast("No phone number - type to reply");
+        else if (!m.dial(ph)) toast("Can't start a call");
+    }
+
+    String[] menuItems() { return new String[] { "Open chat", "Reply", "Mark as read", "Mark all read", "Close" }; }
 
     void menuChosen(String s) {
         if ("Reply".equals(s)) act(0);

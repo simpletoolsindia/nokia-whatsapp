@@ -1,4 +1,4 @@
-# NokiaWA — WhatsApp on a Nokia 5800 XpressMusic
+# NokiaWA — WhatsApp on a Nokia 5800 XpressMusic and Nokia E72
 
 ```
 Nokia 5800 (app/ → NokiaWA.jar)  --plain HTTP, HMAC-signed-->  Cloudflare tunnel (wa.simpletools.in)
@@ -13,6 +13,9 @@ can use the API. **Message text is not encrypted in transit.**
 troubleshooting — that renders in the 5800's own browser, with an **Install NokiaWA** button (`/NokiaWA.jad`, OTA) and
 `/NokiaWA.jar`. On the home network (not via Cloudflare) it adds a *Server admin* section: WhatsApp link status, paired
 phones, and the Pi commands. Page source: `backend/bridge/src/help.js`.
+The help/admin pages ask for a login when `WEB_USER` / `WEB_PASS` are set in `~/services/nokia-wa/.env` (they are;
+not stored in this repo). The phone API (`/v1/*`, HMAC-signed), `/ping` and the app download (`/NokiaWA.jad|jar`) stay
+open so the app and the phone's installer keep working.
 Publish a new app build: `scp app/dist/NokiaWA.jar app/dist/NokiaWA.jad homelab.local:services/nokia-wa/data/bridge/public/`.
 
 ## Backend (Pi: `~/services/nokia-wa`, separate from `~/bizbot`)
@@ -21,7 +24,7 @@ Deploy changes: `rsync -a --exclude data backend/ homelab.local:services/nokia-w
 | Task | Command (on the Pi) |
 |---|---|
 | Link WhatsApp (once) | `docker exec -it nokia-bridge node src/cli.js link 91XXXXXXXXXX`, then on your main phone: WhatsApp → Linked devices → Link a device → *Link with phone number instead* → enter the code |
-| Code for the Nokia app | `docker exec -it nokia-bridge node src/cli.js pair` (8 letters, 10 min, single use) |
+| Code for the Nokia app | **Get pairing code** button on http://wa.simpletools.in/ (admin login), or `docker exec -it nokia-bridge node src/cli.js pair` (8 letters, 10 min, single use) |
 | Status / devices / revoke | `docker exec nokia-bridge node src/cli.js status` · `devices` · `revoke <id>` |
 | OpenWA dashboard | `ssh -L 2786:127.0.0.1:2786 homelab.local` → http://localhost:2786 |
 
@@ -38,6 +41,13 @@ Build on the Mac: `app/build.sh` → `app/dist/NokiaWA.jar` (+ `.jad`). It needs
 Install: copy `NokiaWA.jar` to the phone (USB Mass storage or Bluetooth), open it from File manager.
 Then: Menu → Applications → NokiaWA → Options → App. settings → Network access: *Ask first time* (or best allowed),
 Auto-start: allowed, Multimedia: allowed, Read user data + Edit user data: *Ask first time* (needed to save media).
+
+**One JAR for both phones.** `UI.init()` picks the layout from the first canvas: touch phones (5800, 360×640) get
+the touch UI below; phones without a touchscreen (E72 and other S60 3rd QWERTY, 320×240) get a compact layout with a
+softkey bar (left = Options, right = Back), Navi-key focus (rows, chat messages), Fire = open/send, long Fire = the
+long-tap menu, type straight into the chat bar (Enter sends, backspace deletes), type-to-jump on the chat list,
+type-to-search in Contacts, green key = phone call, voice notes from Options, and a softkey-driven message popup
+(Fire/typing = reply, left/right = previous/next). Key table: the help page's "E72 keys" section.
 
 WhatsApp-style UI (full-screen touch canvases, `UI.java` palette/icons; icons rendered by `app/tools/make_icons.py`):
 - **Home**: teal header, CHATS / CALLS tabs with badges, avatars, unread counts, green new-chat button, ⋮ menu.

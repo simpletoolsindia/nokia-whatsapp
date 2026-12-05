@@ -20,9 +20,13 @@ import javax.microedition.media.PlayerListener;
  * inline photos and voice notes, and the input bar — tap to type, hold the mic to record (slide left = cancel,
  * slide up = lock), camera button for photos. Photos and videos have a save button (and a long-tap menu) that stores
  * them in the phone's gallery.
+ * Keypad phones (E72): type straight into the bar, Enter/Fire sends; Navi up/down selects a message, Fire opens or
+ * plays it, long Fire = save menu; left/right pages; green key = phone call; voice notes from Options (Fire sends).
  */
 final class ChatScreen extends Screen implements CommandListener, PlayerListener, Saver.Listener {
-    static final int MAX_MSGS = 80, INPUT_H = 60, PAD = 8, THUMB_W = 220, MAX_THUMBS = 8;
+    static final int MAX_MSGS = 80, PAD = 8, MAX_THUMBS = 8;
+    final int INPUT_H = UI.c(UI.TEXTF.getHeight() + 14, 60), THUMB_W = UI.c(150, 220), THUMB_MAXH = UI.c(110, 300);
+    final int IMG_PH = UI.c(100, 165), VID_H = UI.c(84, 124);
 
     final Chat chat;
     private final Vector msgs = new Vector();
@@ -41,6 +45,7 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     private boolean paused;
     private String loadingAudio;
     private Msg menuMsg; // target of the long-tap menu
+    private int sel = -1; // keypad: selected message index, -1 = none (input bar has focus)
 
     // recording
     private VoiceRec rec;
@@ -57,7 +62,7 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     }
 
     int viewTop() { return UI.HEADER_H; }
-    int viewBottom() { return getHeight() - INPUT_H; }
+    int viewBottom() { return bottom() - INPUT_H; }
     int contentHeight() { return contentH; }
     private boolean atBottom() { return scrollY >= maxScroll() - 8; }
 
@@ -97,6 +102,7 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
                     }
                     synchronized (msgs) {
                         if (before == 0) {
+                            sel = -1;
                             // keep messages sent from this phone that the server doesn't list yet
                             Vector pend = new Vector();
                             for (int i = 0; i < msgs.size(); i++) { Msg p = (Msg) msgs.elementAt(i); if (p.pending) pend.addElement(p); }
@@ -114,6 +120,7 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
                                 added++;
                             }
                             if (added == 0) noOlder = true;
+                            if (sel >= 0) sel += added;
                             relayout();
                             scrollY += contentH - oldH;
                             clampScroll();
@@ -177,7 +184,7 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     }
 
     private void trim() {
-        while (msgs.size() > MAX_MSGS) { msgs.removeElementAt(0); noOlder = false; }
+        while (msgs.size() > MAX_MSGS) { msgs.removeElementAt(0); noOlder = false; if (sel >= 0) sel--; }
     }
 
     void ack(String id, String status) {
@@ -271,19 +278,24 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     }
 
     private void measure(Msg x, int w) {
+        // wrapping text is the expensive part: only redo it when the width, author line, thumbnail or type changed
+        boolean author = showAuthor(x), revokedNow = "revoked".equals(x.type);
+        int key = w * 8 + (author ? 1 : 0) + (thumbs.containsKey(x.id) ? 2 : 0) + (revokedNow ? 4 : 0);
+        if (x.layoutW == key) return;
+        x.layoutW = key;
         int maxW = w * 80 / 100, inner = maxW - 2 * PAD, lh = UI.TEXTF.getHeight();
-        int authorH = showAuthor(x) ? UI.SMALL_BOLD.getHeight() + 2 : 0;
+        int authorH = author ? UI.SMALL_BOLD.getHeight() + 2 : 0;
         int authorW = authorH > 0 ? UI.SMALL_BOLD.stringWidth(x.author) + 2 * PAD : 0;
         int metaW = UI.SMALL.stringWidth(UI.hm(x.ts)) + (x.me ? 22 : 0) + 10, metaH = UI.SMALL.getHeight();
         x.lines = null;
-        if (x.isAudio()) { x.bw = Math.min(maxW, 260); x.bh = authorH + 62; return; }
+        if (x.isAudio()) { x.bw = Math.min(maxW, UI.c(220, 260)); x.bh = authorH + UI.c(52, 62); return; }
         if (x.isDoc()) { x.bw = Math.min(maxW, 250); x.bh = authorH + 66; return; }
         int mediaW = 0, mediaH = 0;
-        if (x.isImage()) {
+        if (x.isImage() || x.isVideo()) {
             Image t = (Image) thumbs.get(x.id);
-            mediaW = t != null ? Math.max(t.getWidth(), 120) : THUMB_W;
-            mediaH = t != null ? t.getHeight() : 165;
-        } else if (x.isVideo()) { mediaW = THUMB_W; mediaH = 124; }
+            mediaW = t != null ? Math.max(t.getWidth(), UI.c(90, 120)) : THUMB_W;
+            mediaH = t != null ? Math.max(t.getHeight(), x.isVideo() ? 60 : 0) : x.isVideo() ? VID_H : IMG_PH;
+        }
         boolean revoked = "revoked".equals(x.type);
         String text = revoked ? (x.me ? "You deleted this message" : "This message was deleted") : x.hasMedia() ? x.caption() : x.text;
         Font f = revoked ? UI.ITALIC : UI.TEXTF;
@@ -296,8 +308,8 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
         x.lines = UI.wrap(text, f, inner);
         if (x.lines.size() == 0) x.lines.addElement("");
         int textW = 0;
-        for (int i = 0; i < x.lines.size(); i++) textW = Math.max(textW, f.stringWidth((String) x.lines.elementAt(i)));
-        int lastW = f.stringWidth((String) x.lines.lastElement());
+        for (int i = 0; i < x.lines.size(); i++) textW = Math.max(textW, UI.width((String) x.lines.elementAt(i), f));
+        int lastW = UI.width((String) x.lines.lastElement(), f);
         x.metaInline = lastW + metaW <= inner;
         if (x.metaInline) {
             x.bw = Math.max(textW, lastW + metaW) + 2 * PAD;
@@ -327,9 +339,15 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
                 if (x.dateChip && oy + x.chipY < bottom && oy + x.chipY + 30 > top) chip(g, w, oy + x.chipY, UI.dayLabel(x.ts), UI.DATE_CHIP);
                 if (y > bottom || y + x.bh < top) continue;
                 bubble(g, w, x, y);
+                if (i == sel) {
+                    int bx = x.me ? w - 10 - x.bw : 10;
+                    g.setColor(UI.TEAL_LIGHT);
+                    g.drawRoundRect(bx - 2, y - 2, x.bw + 3, x.bh + 3, 16, 16);
+                    g.drawRoundRect(bx - 3, y - 3, x.bw + 5, x.bh + 5, 18, 18);
+                }
             }
         }
-        if (!atBottom() && contentH > bottom - top) { // jump-to-latest button
+        if (!UI.KEYPAD && !atBottom() && contentH > bottom - top) { // jump-to-latest button (keys: Down past the last message)
             int cx = w - 28, cy = bottom - 28;
             UI.circle(g, cx, cy + 1, 17, UI.SHADOW);
             UI.circle(g, cx, cy, 17, 0xFFFFFF);
@@ -381,16 +399,21 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
             g.drawString(UI.fit(name, UI.BOLD, x.bw - 50), bx + 40, cy + 8, Graphics.LEFT | Graphics.TOP);
             g.setFont(UI.SMALL);
             g.setColor(UI.GRAY);
-            g.drawString("Tap to open", bx + 40, cy + 10 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+            g.drawString(UI.KEYPAD ? "Fire: open" : "Tap to open", bx + 40, cy + 10 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
             meta(g, x, bx + x.bw - PAD, y + x.bh - 4, false);
             return;
         }
         if (x.isImage() || x.isVideo()) {
             int ix = bx + 4, iy = cy + 4;
-            Image t = x.isImage() ? (Image) thumbs.get(x.id) : null;
+            Image t = (Image) thumbs.get(x.id);
             int mw = x.bw - 8, mh = x.bh - (cy - y) - 8 - (x.lines.size() > 0 ? x.lines.size() * lh + UI.SMALL.getHeight() + 6 : 0);
-            if (t != null) g.drawImage(t, ix + (mw - t.getWidth()) / 2, iy, Graphics.LEFT | Graphics.TOP);
-            else {
+            if (t != null) {
+                g.setColor(0x263238);
+                if (t.getHeight() < mh) g.fillRoundRect(ix, iy, mw, mh, 10, 10);
+                g.drawImage(t, ix + (mw - t.getWidth()) / 2, iy + (mh - t.getHeight()) / 2, Graphics.LEFT | Graphics.TOP);
+                if (x.isVideo()) { UI.circle(g, ix + mw / 2, iy + mh / 2, 20, 0x546E7A); UI.play(g, ix + mw / 2 + 2, iy + mh / 2, 0xFFFFFF); }
+            } else {
+                if (x.isVideo() && x.id.length() > 0) wantThumb(x);
                 g.setColor(x.isVideo() ? 0x263238 : 0xCFD8DC);
                 g.fillRoundRect(ix, iy, mw, mh, 10, 10);
                 UI.circle(g, ix + mw / 2, iy + mh / 2, 22, x.isVideo() ? 0x546E7A : 0x90A4AE);
@@ -450,14 +473,14 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     }
 
     private void voice(Graphics g, Msg x, int bx, int cy, int y) {
-        int mid = cy + 26;
+        int mid = cy + UI.c(20, 26);
         boolean isPlaying = playing == x && player != null;
         if (x.id.length() > 0 && x.id.equals(loadingAudio)) {
             g.setColor(UI.GRAY);
             g.drawArc(bx + 14, mid - 11, 22, 22, (int) (System.currentTimeMillis() / 3 % 360), 270);
         } else if (isPlaying && !paused) UI.pause(g, bx + 25, mid, 0x54656F);
         else UI.play(g, bx + 25, mid, 0x54656F);
-        int t0 = bx + 48, t1 = bx + x.bw - 60;
+        int t0 = bx + 48, t1 = bx + x.bw - UI.c(16, 60); // compact: no avatar, the track takes the room
         g.setColor(x.me ? 0xB3D9A5 : 0xD1D7DB);
         g.fillRect(t0, mid - 1, t1 - t0, 3);
         long pos = 0, durMs = x.durMs;
@@ -470,10 +493,12 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
         g.setColor(UI.GRAY);
         String d = isPlaying ? UI.dur(pos) : durMs > 0 ? UI.dur(durMs) : (x.pending ? "Sending..." : "Voice message");
         g.drawString(d, t0, mid + 10, Graphics.LEFT | Graphics.TOP);
+        if (!UI.COMPACT) {
         int ax = bx + x.bw - 30;
         UI.avatar(g, ax, mid - 2, 19, x.me ? m.myName() : (chat.group ? x.author : chat.name), false);
         UI.circle(g, ax - 14, mid + 12, 9, x.me ? UI.BUBBLE_OUT : UI.BUBBLE_IN);
         UI.drawIcon(g, "mic_g", ax - 14, mid + 12);
+        }
         meta(g, x, bx + x.bw - PAD, y + x.bh - 4, false);
     }
 
@@ -507,22 +532,66 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
 
     private void header(Graphics g, int w) {
         UI.header(g, w, UI.HEADER_H);
-        UI.backArrow(g, 18, UI.HEADER_H / 2, 0xFFFFFF);
-        UI.avatar(g, 52, UI.HEADER_H / 2, 19, chat.name, chat.group);
-        boolean phone = chat.phone().length() > 0;
-        int right = phone ? 92 : 44;
+        boolean keys = UI.KEYPAD, phone = chat.phone().length() > 0;
+        int ax = keys ? 20 : 52, tx = keys ? 40 : 80, ty = UI.c(4, 7);
+        if (!keys) UI.backArrow(g, 18, UI.HEADER_H / 2, 0xFFFFFF);
+        UI.avatar(g, ax, UI.HEADER_H / 2, UI.c(13, 19), chat.name, chat.group);
+        int right = keys ? 8 : phone ? 92 : 44;
         g.setFont(UI.BOLD);
         g.setColor(0xFFFFFF);
-        g.drawString(UI.fit(chat.name, UI.BOLD, w - 80 - right), 80, 7, Graphics.LEFT | Graphics.TOP);
+        g.drawString(UI.fit(chat.name, UI.BOLD, w - tx - right), tx, ty, Graphics.LEFT | Graphics.TOP);
         g.setFont(UI.SMALL);
         g.setColor(UI.HEADER_SUB);
-        String sub = m.status().length() > 0 ? "waiting for network..." : chat.group ? "tap here for group options" : phone ? "+" + chat.phone() : "";
-        g.drawString(UI.fit(sub, UI.SMALL, w - 80 - right), 80, 9 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+        String sub = m.status().length() > 0 ? "waiting for network..." : chat.group ? (keys ? "group" : "tap here for group options")
+            : phone ? "+" + chat.phone() + (keys ? "  (green key = call)" : "") : "";
+        g.drawString(UI.fit(sub, UI.SMALL, w - tx - right), tx, ty + 2 + UI.BOLD.getHeight(), Graphics.LEFT | Graphics.TOP);
+        if (keys) return;
         if (phone) UI.drawIcon(g, "phone_w", w - 64, UI.HEADER_H / 2);
         UI.dots(g, w - 20, UI.HEADER_H / 2, 0xFFFFFF);
     }
 
+    /** Keypad input bar: the draft as typed (tail shown, with a caret), or the recording state. */
+    private void keypadBar(Graphics g, int w) {
+        int y0 = viewBottom();
+        g.setColor(UI.CHAT_BG);
+        g.fillRect(0, y0, w, INPUT_H);
+        int ph = INPUT_H - 8, py = y0 + 4, r = ph / 2, bx = w - 4 - r, pw = w - 8 - ph - 6;
+        g.setColor(0xFFFFFF);
+        g.fillRoundRect(4, py, pw, ph, ph, ph);
+        if (sel < 0 && rec == null) { g.setColor(UI.TEAL_LIGHT); g.drawRoundRect(4, py, pw - 1, ph - 1, ph, ph); }
+        int ty = py + (ph - UI.TEXTF.getHeight()) / 2;
+        g.setFont(UI.TEXTF);
+        if (rec != null) {
+            long e = rec.elapsed();
+            if ((e / 500) % 2 == 0) UI.circle(g, 16, py + ph / 2, 5, UI.RED);
+            g.setColor(UI.TEXT);
+            g.drawString(UI.dur(e), 26, ty, Graphics.LEFT | Graphics.TOP);
+            g.setFont(UI.SMALL);
+            g.setColor(UI.GRAY);
+            g.drawString("Fire: send  Back: cancel", pw - 6, py + (ph - UI.SMALL.getHeight()) / 2, Graphics.RIGHT | Graphics.TOP);
+            UI.circle(g, bx, py + r, r, UI.RED);
+            return;
+        }
+        int avail = pw - 22;
+        Msg s = selected();
+        if (s != null || draft.length() == 0) {
+            g.setColor(UI.GRAY);
+            g.drawString(UI.fit(s != null ? fireHint(s) : "Type a message  (Up: pick a message)", UI.TEXTF, avail), 12, ty, Graphics.LEFT | Graphics.TOP);
+        } else {
+            String t = UI.tail(draft.length() > 300 ? draft.substring(draft.length() - 300) : draft, UI.TEXTF, avail);
+            t = t.replace('\n', ' ');
+            g.setColor(UI.TEXT);
+            g.drawString(t, 12, ty, Graphics.LEFT | Graphics.TOP);
+            int cx = 13 + UI.width(t, UI.TEXTF);
+            g.setColor(UI.TEAL);
+            g.fillRect(cx, ty + 1, 2, UI.TEXTF.getHeight() - 2);
+        }
+        UI.circle(g, bx, py + r, r, draft.length() > 0 ? UI.GREEN_DARK : 0xB0BEC5);
+        UI.sendArrow(g, bx + 1, py + r, 0xFFFFFF);
+    }
+
     private void inputBar(Graphics g, int w, int h) {
+        if (UI.KEYPAD) { keypadBar(g, w); return; }
         int y0 = h - INPUT_H;
         g.setColor(UI.CHAT_BG);
         g.fillRect(0, y0, w, INPUT_H);
@@ -639,15 +708,120 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
         else stopAndSend();
     }
 
-    void fire() { openComposer(); }
+    // ================================================================== keypad (E72)
+    /** Footer text while a message is selected: what Fire will do. */
+    private static String fireHint(Msg x) {
+        if (x.isAudio()) return "Fire: play voice note";
+        if (x.isVideo()) return "Fire: play video  (hold: save)";
+        if (x.isImage()) return "Fire: open photo  (hold: save)";
+        if (x.isDoc()) return "Fire: open document";
+        return "Down: back to typing";
+    }
 
-    void back() { m.backToList(); }
+    /** Something the new-message popup shouldn't interrupt. */
+    boolean busy() { return draft.length() > 0 || rec != null || menuOpen() || player != null; }
+
+    private Msg selected() {
+        synchronized (msgs) { return sel >= 0 && sel < msgs.size() ? (Msg) msgs.elementAt(sel) : null; }
+    }
+
+    boolean navigate(int dir) {
+        if (rec != null) return true;
+        int vh = viewBottom() - viewTop();
+        if (dir == LEFT || dir == RIGHT) { // page through the conversation
+            sel = -1;
+            scrollY += (dir == RIGHT ? 1 : -1) * vh * 4 / 5;
+            clampScroll();
+            if (scrollY == 0 && dir == LEFT) older();
+            return true;
+        }
+        synchronized (msgs) {
+            int n = msgs.size();
+            if (n == 0) return false;
+            if (dir == UP) {
+                if (sel < 0) sel = n - 1;
+                else if (sel > 0) sel--;
+                else { older(); return true; }
+            } else {
+                if (sel < 0) return false;
+                if (++sel >= n) { sel = -1; scrollY = maxScroll(); return true; }
+            }
+            Msg x = (Msg) msgs.elementAt(sel);
+            int top = x.y - (x.dateChip ? 38 : 0);
+            if (x.bh > vh) scrollY = dir == UP ? x.y + x.bh - vh : top;
+            else if (top < scrollY) scrollY = top - 4;
+            else if (x.y + x.bh > scrollY + vh) scrollY = x.y + x.bh - vh + 4;
+            clampScroll();
+        }
+        return true;
+    }
+
+    void fire() {
+        if (rec != null) { stopAndSend(); return; }
+        Msg x = selected();
+        if (x != null) { bubbleTap(x); return; }
+        if (draft.length() > 0) { String t = draft; draft = ""; sendText(t); return; }
+        openComposer();
+    }
+
+    /** Long Fire on a photo/video = the long-tap menu (open / save to card / save to phone). */
+    void longFire() {
+        Msg x = selected();
+        if (x == null || !Saver.canSave(x)) { fire(); return; }
+        menuMsg = x;
+        openMenu(new String[] { x.isVideo() ? "Play video" : "Open photo", SAVE_CARD, SAVE_PHONE });
+    }
+
+    boolean typed(int ch) {
+        if (rec != null) {
+            if (ch == BACKSPACE) cancelRec("Voice note discarded");
+            else if (ch == 10 || ch == 13) stopAndSend();
+            return true;
+        }
+        if (ch == 10 || ch == 13) {
+            if (draft.length() > 0) { String t = draft; draft = ""; sendText(t); }
+            else if (selected() != null) bubbleTap(selected());
+            return true;
+        }
+        if (ch == BACKSPACE) {
+            if (draft.length() > 0) { draft = draft.substring(0, draft.length() - 1); return true; }
+            if (sel >= 0) { sel = -1; scrollY = maxScroll(); return true; }
+            return false;
+        }
+        if (ch < 32 || draft.length() >= 2000) return ch >= 32;
+        sel = -1;
+        draft += (char) ch;
+        scrollY = maxScroll();
+        return true;
+    }
+
+    void callKey() { if (chat.phone().length() > 0) phoneCall(); else toast("No phone number for this chat"); }
+
+    String leftLabel() { return rec != null ? "Send" : "Options"; }
+    String rightLabel() { return rec != null ? "Cancel" : "Back"; }
+    void leftSoft() { if (rec != null) stopAndSend(); else openMenu(); }
+
+    void back() {
+        if (rec != null) { cancelRec("Voice note discarded"); return; }
+        m.backToList();
+    }
 
     String[] menuItems() {
         menuMsg = null;
         Vector v = new Vector();
+        if (MsgPopup.count() > 0) v.addElement(NEW_MSGS + " (" + MsgPopup.count() + ")");
+        if (UI.KEYPAD) {
+            if (draft.length() > 0) v.addElement("Send");
+            Msg x = selected();
+            if (x != null && x.id.length() > 0) {
+                menuMsg = x;
+                v.addElement(x.isAudio() ? "Play voice note" : x.isVideo() ? "Play video" : x.isImage() ? "Open photo" : x.isDoc() ? "Open document" : "Back to typing");
+                if (Saver.canSave(x)) { v.addElement(SAVE_CARD); v.addElement(SAVE_PHONE); }
+            }
+            v.addElement("Write message");
+        }
         if (chat.phone().length() > 0) v.addElement("Phone call");
-        v.addElement("Voice note");
+        v.addElement(UI.KEYPAD ? "Record voice note" : "Voice note");
         v.addElement("Take photo");
         v.addElement("Earlier messages");
         v.addElement("Refresh");
@@ -660,7 +834,12 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     void menuChosen(String s) {
         Msg target = menuMsg;
         menuMsg = null;
-        if (target != null && ("Play video".equals(s) || "Open photo".equals(s))) bubbleTap(target);
+        if (target != null && ("Play video".equals(s) || "Open photo".equals(s) || "Play voice note".equals(s) || "Open document".equals(s))) bubbleTap(target);
+        else if ("Back to typing".equals(s)) { sel = -1; scrollY = maxScroll(); repaint(); }
+        else if (s.startsWith(NEW_MSGS)) MsgPopup.popUp(m);
+        else if ("Send".equals(s)) { String t = draft; draft = ""; sendText(t); }
+        else if ("Write message".equals(s)) openComposer();
+        else if ("Record voice note".equals(s)) startRec(true);
         else if (target != null && SAVE_CARD.equals(s)) save(target, Saver.CARD);
         else if (target != null && SAVE_PHONE.equals(s)) save(target, Saver.PHONE);
         else if ("Phone call".equals(s)) phoneCall();
@@ -753,7 +932,7 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     private void bubbleTap(final Msg x) {
         if (x.id.length() == 0) { toast("Still sending..."); return; }
         if (x.isAudio()) toggleAudio(x);
-        else if (x.isVideo()) { toast("Opening video player..."); if (!m.openUrl(m.api.signedLink(mediaQuery(x) + "&k=vid"))) toast("Can't open the video player"); }
+        else if (x.isVideo()) { stopAudio(); new VideoScreen(m, this, chat, x).start(); }
         else if (x.isDoc()) { toast("Opening..."); if (!m.openUrl(m.api.signedLink(mediaQuery(x) + "&k=raw"))) toast("Can't open the browser"); }
         else if (x.isImage()) {
             toast("Opening photo...");
@@ -771,6 +950,8 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
     }
 
     static final String SAVE_CARD = "Save to memory card", SAVE_PHONE = "Save to phone memory";
+    /** Options item that brings up the unread-message popup. */
+    static final String NEW_MSGS = "New messages";
 
     /** Save button: the default place from Settings, or ask. */
     private void save(Msg x) {
@@ -808,9 +989,9 @@ final class ChatScreen extends Screen implements CommandListener, PlayerListener
                         thumbQueue.removeElementAt(0);
                     }
                     try {
-                        Api.Resp r = m.api.get("/v1/media?chat=" + Util.url(chat.id) + "&id=" + Util.url(id) + "&k=img&w=" + THUMB_W);
+                        Api.Resp r = m.api.get("/v1/media?chat=" + Util.url(chat.id) + "&id=" + Util.url(id) + "&k=img&w=" + THUMB_W); // videos: first frame
                         if (r.code == 200 && r.body.length > 100) {
-                            Image img = Viewer.fit(Image.createImage(r.body, 0, r.body.length), THUMB_W, 300);
+                            Image img = Viewer.fit(Image.createImage(r.body, 0, r.body.length), THUMB_W, THUMB_MAXH);
                             thumbs.put(id, img);
                             thumbOrder.addElement(id);
                             while (thumbOrder.size() > MAX_THUMBS) { thumbs.remove(thumbOrder.elementAt(0)); thumbOrder.removeElementAt(0); }

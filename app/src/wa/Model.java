@@ -27,7 +27,7 @@ final class Msg {
 
     // layout cache (ChatScreen)
     java.util.Vector lines;
-    int layoutW, bw, bh, y, chipY;
+    int layoutW, bw, bh, y, chipY; // layoutW: key of the last measure (width + flags), 0 = measure again
     boolean dateChip, firstOfRun, metaInline;
     long durMs;
 

@@ -50,7 +50,7 @@ final class CameraScreen extends Canvas implements CommandListener {
             } catch (Exception e) { /* keep the default size */ }
             vc.setVisible(true);
             p.start();
-            msg = "Tap the screen to take the photo";
+            msg = !UI.KEYPAD ? "Tap the screen to take the photo" : "Press Fire to take the photo";
             addCommand(cSnap);
         } catch (Throwable e) {
             msg = "Camera not available: " + e.toString();

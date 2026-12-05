@@ -11,10 +11,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   cfg, db, openwa, session, sid, ensureSessionAndWebhook, hookSecret, refreshContacts,
-  rememberName, nameOf, phoneFor, phoneOf, phoneText, preview, line,
+  rememberName, nameOf, phoneFor, phoneOf, phoneText, preview, line, newPairCode,
 } from './lib.js';
 import { smsCfg, smsEnabled, sendText as smsText, sendWake, smsStats } from './sms.js';
-import { helpPage } from './help.js';
+import { helpPage, pairPage } from './help.js';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const now = () => Math.floor(Date.now() / 1000);
@@ -347,8 +347,25 @@ function appInfo() {
     return { version: (jad.match(/^MIDlet-Version:\s*(.+)$/m) || [])[1]?.trim() || '?', size };
   } catch { return null; }
 }
+// Login for the web pages (help + admin): WEB_USER / WEB_PASS from ~/services/nokia-wa/.env (never in the repo).
+// The phone API (/v1/*) keeps its own HMAC auth — the J2ME app can't send a login. Unset = pages are open.
+const webUser = process.env.WEB_USER || '', webPass = process.env.WEB_PASS || '';
+function webAuthed(req) {
+  if (!webUser) return false;
+  const m = /^Basic\s+(.+)$/i.exec(req.headers.authorization || '');
+  if (!m) return false;
+  const given = Buffer.from(m[1], 'base64').toString('utf8'), want = webUser + ':' + webPass;
+  return given.length === want.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want));
+}
+function askLogin(res) {
+  const b = Buffer.from('<!DOCTYPE html><html><body><h3>NokiaWA</h3><p>Login required.</p></body></html>', 'utf8');
+  res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="NokiaWA", charset="UTF-8"', 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': b.length, 'Cache-Control': 'no-store' });
+  res.end(b);
+}
+
 async function serveHelp(req, res) {
-  const lan = !viaCloudflare(req);
+  if (webUser && !webAuthed(req)) return askLogin(res);
+  const lan = !viaCloudflare(req) || webAuthed(req); // admin section: home network, or logged in
   let wa = null, devices = [];
   if (lan) {
     try { wa = await session(true); } catch { wa = { status: 'gateway unreachable' }; }
@@ -358,6 +375,21 @@ async function serveHelp(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': b.length, 'Cache-Control': 'no-store' });
   res.end(b);
 }
+// Admin actions: allowed after the web login, or from the home network when no login is configured.
+const adminOK = (req) => (webUser ? webAuthed(req) : !viaCloudflare(req));
+
+/** "Get pairing code" button → a fresh 8-letter, single-use code valid 10 minutes, shown big. */
+function servePair(req, res) {
+  if (!adminOK(req)) return webUser ? askLogin(res) : send403(res);
+  const code = newPairCode(10);
+  log('pairing code issued from the web page', viaCloudflare(req) ? '(via cloudflare)' : '(lan)');
+  const until = new Date(Date.now() + 600000).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+  const b = Buffer.from(pairPage({ host: req.headers.host, code, until }), 'utf8');
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': b.length, 'Cache-Control': 'no-store' });
+  res.end(b);
+}
+function send403(res) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('Only from the home network\n'); }
+
 function serveApp(res, name) {
   const f = path.join(publicDir, name);
   if (!fs.existsSync(f)) return false;
@@ -392,6 +424,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/ping') return send(200, ['OK\tnokia-bridge']);
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/help')) return await serveHelp(req, res);
+    if (url.pathname === '/admin/pair') { if (req.method === 'POST') return servePair(req, res); res.writeHead(302, { Location: '/#paircode' }); return res.end(); }
     if (req.method === 'GET' && (url.pathname === '/NokiaWA.jad' || url.pathname === '/NokiaWA.jar') && serveApp(res, url.pathname.slice(1))) return;
     const key = `${req.method} ${url.pathname}`;
     if (key === 'GET /v1/poll') {

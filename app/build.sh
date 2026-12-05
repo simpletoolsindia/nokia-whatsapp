@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 ROOT=$(cd .. && pwd)
 JDK="$ROOT/tools/jdk8/Contents/Home"
 LIB="$ROOT/tools/lib"
-VERSION=0.5.1
+VERSION=0.6.2
 NAME=NokiaWA
 
 BOOT="$LIB/cldcapi11-2.0.4.jar:$LIB/midpapi20-2.0.4.jar:$LIB/microemu-jsr-135-2.0.4.jar:$LIB/nokia-softnotification-stub.jar:$LIB/microemu-jsr-120-2.0.4.jar:$LIB/microemu-jsr-75-2.0.4.jar"
@@ -29,7 +29,7 @@ Manifest-Version: 1.0
 MIDlet-Name: $NAME
 MIDlet-Vendor: homelab
 MIDlet-Version: $VERSION
-MIDlet-Description: WhatsApp client via nokia-bridge
+MIDlet-Description: WhatsApp client via nokia-bridge (5800 touch + E72 keypad)
 MIDlet-Icon: /icon.png
 MIDlet-1: $NAME, /icon.png, wa.WaMidlet
 MicroEdition-Configuration: CLDC-1.1

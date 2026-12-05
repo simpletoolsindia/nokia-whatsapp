@@ -3,14 +3,27 @@ package wa;
 import java.util.Vector;
 import javax.microedition.lcdui.Graphics;
 
-/** Home screen: teal header, CHATS / CALLS tabs, chat rows with avatars and unread badges, green new-chat button. */
+/**
+ * Home screen: teal header, CHATS / CALLS tabs, chat rows with avatars and unread badges, green new-chat button.
+ * Keypad phones: Navi up/down picks a row, left/right switches tab, Fire opens, typing jumps to a name, green key calls.
+ */
 final class ChatList extends Screen {
-    static final int TABS_H = 44, ROW_H = 72;
+    final int TABS_H, ROW_H, AX, AR, TX;  // tab bar, row height, avatar centre-x / radius, text x
 
     int tab;           // 0 chats, 1 calls
     private int focus = -1;
+    private String jump = "";
+    private long jumpAt;
 
-    ChatList(WaMidlet m) { super(m); }
+    ChatList(WaMidlet m) {
+        super(m);
+        TABS_H = UI.c(UI.SMALL_BOLD.getHeight() + 10, 44);
+        ROW_H = UI.c(Math.max(UI.BOLD.getHeight() + UI.TEXTF.getHeight() + 12, 44), 72);
+        AX = UI.c(24, 40);
+        AR = UI.c(ROW_H / 2 - 6, 25);
+        TX = UI.c(48, 80);
+        if (UI.KEYPAD) focus = 0;
+    }
 
     int viewTop() { return UI.HEADER_H + TABS_H; }
     int contentHeight() { return rows() * ROW_H + 80; }
@@ -24,6 +37,7 @@ final class ChatList extends Screen {
         if (tab == 0) drawChats(g, w, h, top); else drawCalls(g, w, h, top);
         g.setClip(0, 0, w, h);
         drawHeader(g, w);
+        if (UI.KEYPAD) return;
         // floating new-chat button
         UI.circle(g, w - 44 + 1, h - 44 + 2, 28, 0xCCCCCC);
         UI.circle(g, w - 44, h - 44, 28, UI.GREEN_DARK);
@@ -33,17 +47,24 @@ final class ChatList extends Screen {
     private void drawHeader(Graphics g, int w) {
         UI.header(g, w, UI.HEADER_H + TABS_H);
         g.setColor(0xFFFFFF);
-        g.setFont(UI.TITLE);
+        javax.microedition.lcdui.Font tf = UI.COMPACT ? UI.BOLD : UI.TITLE;
+        g.setFont(tf);
         String status = m.status();
+        int tx = UI.c(8, 16);
         if (status.length() > 0) {
-            g.drawString("WhatsApp", 16, 6, Graphics.LEFT | Graphics.TOP);
+            g.drawString("WhatsApp", tx, UI.c(3, 6), Graphics.LEFT | Graphics.TOP);
             g.setFont(UI.SMALL);
             g.setColor(UI.HEADER_SUB);
-            g.drawString(UI.fit(status, UI.SMALL, w - 70), 16, 8 + UI.TITLE.getHeight(), Graphics.LEFT | Graphics.TOP);
+            g.drawString(UI.fit(status, UI.SMALL, w - 70), tx, UI.c(4, 8) + tf.getHeight(), Graphics.LEFT | Graphics.TOP);
         } else {
-            g.drawString("WhatsApp", 16, (UI.HEADER_H - UI.TITLE.getHeight()) / 2, Graphics.LEFT | Graphics.TOP);
+            g.drawString("WhatsApp", tx, (UI.HEADER_H - tf.getHeight()) / 2, Graphics.LEFT | Graphics.TOP);
         }
-        UI.dots(g, w - 20, UI.HEADER_H / 2, 0xFFFFFF);
+        if (jump.length() > 0 && System.currentTimeMillis() - jumpAt < 1500) {
+            g.setFont(UI.SMALL_BOLD);
+            g.setColor(UI.HEADER_SUB);
+            g.drawString("> " + jump, w - 10, (UI.HEADER_H - UI.SMALL_BOLD.getHeight()) / 2, Graphics.RIGHT | Graphics.TOP);
+        }
+        if (!UI.KEYPAD) UI.dots(g, w - 20, UI.HEADER_H / 2, 0xFFFFFF);
         // tabs
         int ty = UI.HEADER_H, half = w / 2;
         g.setFont(UI.SMALL_BOLD);
@@ -72,38 +93,40 @@ final class ChatList extends Screen {
     private void drawChats(Graphics g, int w, int h, int top) {
         Vector list = m.chats;
         synchronized (list) {
-            if (list.size() == 0) { empty(g, w, top, m.status().length() > 0 ? m.status() : "No chats yet.\nTap the green button to pick a contact."); return; }
+            if (list.size() == 0) { empty(g, w, top, m.status().length() > 0 ? m.status() : UI.KEYPAD ? "No chats yet.\nOptions > Contacts to start one." : "No chats yet.\nTap the green button to pick a contact."); return; }
             for (int i = 0; i < list.size(); i++) {
                 int y = top + i * ROW_H - scrollY;
                 if (y + ROW_H < top || y > h) continue;
                 Chat c = (Chat) list.elementAt(i);
-                if (i == focus) { g.setColor(UI.PRESSED); g.fillRect(0, y, w, ROW_H); }
-                UI.avatar(g, 40, y + ROW_H / 2, 25, c.name, c.group);
+                if (i == focus) { g.setColor(UI.focusBg()); g.fillRect(0, y, w, ROW_H); }
+                UI.avatar(g, AX, y + ROW_H / 2, AR, c.name, c.group);
+                int ny = y + UI.c(5, 12), ly = ny + UI.BOLD.getHeight() + UI.c(2, 14);
                 String time = UI.listTime(c.ts);
                 g.setFont(UI.SMALL);
                 g.setColor(c.unread > 0 ? UI.GREEN_DARK : UI.GRAY);
-                g.drawString(time, w - 14, y + 14, Graphics.RIGHT | Graphics.TOP);
+                g.drawString(time, w - UI.c(8, 14), ny + 2, Graphics.RIGHT | Graphics.TOP);
                 int tw = UI.SMALL.stringWidth(time);
                 g.setFont(UI.BOLD);
                 g.setColor(UI.TEXT);
-                g.drawString(UI.fit(c.name, UI.BOLD, w - 80 - tw - 24), 80, y + 12, Graphics.LEFT | Graphics.TOP);
+                g.drawString(UI.fit(c.name, UI.BOLD, w - TX - tw - 24), TX, ny, Graphics.LEFT | Graphics.TOP);
                 String last = c.last.replace('\n', ' ');
-                int lx = 80;
+                int lx = TX;
                 if (last.startsWith("You: ")) {
                     last = last.substring(5);
-                    lx += UI.ticks(g, 80, y + 38 + UI.TEXTF.getHeight() - 4, 2, UI.GRAY) + 4;
+                    lx += UI.ticks(g, TX, ly + UI.TEXTF.getHeight() - 4, 2, UI.GRAY) + 4;
                 }
                 g.setFont(UI.TEXTF);
                 g.setColor(UI.GRAY);
-                g.drawString(UI.fit(last, UI.TEXTF, w - lx - (c.unread > 0 ? 50 : 16)), lx, y + 38, Graphics.LEFT | Graphics.TOP);
+                g.drawString(UI.fit(last, UI.TEXTF, w - lx - (c.unread > 0 ? 40 : 12)), lx, ly, Graphics.LEFT | Graphics.TOP);
                 if (c.unread > 0) {
-                    UI.circle(g, w - 26, y + 46, 11, UI.GREEN);
+                    int bcx = w - UI.c(18, 26), bcy = ly + UI.TEXTF.getHeight() / 2;
+                    UI.circle(g, bcx, bcy, UI.c(9, 11), UI.GREEN);
                     g.setFont(UI.SMALL_BOLD);
                     g.setColor(0xFFFFFF);
-                    g.drawString(c.unread > 99 ? "99" : String.valueOf(c.unread), w - 26, y + 46 - UI.SMALL_BOLD.getHeight() / 2, Graphics.HCENTER | Graphics.TOP);
+                    g.drawString(c.unread > 99 ? "99" : String.valueOf(c.unread), bcx, bcy - UI.SMALL_BOLD.getHeight() / 2, Graphics.HCENTER | Graphics.TOP);
                 }
                 g.setColor(UI.LIGHT_GRAY);
-                g.drawLine(80, y + ROW_H - 1, w, y + ROW_H - 1);
+                g.drawLine(TX, y + ROW_H - 1, w, y + ROW_H - 1);
             }
         }
     }
@@ -111,26 +134,27 @@ final class ChatList extends Screen {
     private void drawCalls(Graphics g, int w, int h, int top) {
         Vector list = m.calls;
         synchronized (list) {
-            if (list.size() == 0) { empty(g, w, top, "No WhatsApp calls yet.\nIncoming calls show up here;\ntap the phone icon to call back."); return; }
+            if (list.size() == 0) { empty(g, w, top, UI.KEYPAD ? "No WhatsApp calls yet.\nIncoming calls show up here;\npress the green key to call back." : "No WhatsApp calls yet.\nIncoming calls show up here;\ntap the phone icon to call back."); return; }
             for (int i = 0; i < list.size(); i++) {
                 int y = top + i * ROW_H - scrollY;
                 if (y + ROW_H < top || y > h) continue;
                 CallEntry c = (CallEntry) list.elementAt(i);
-                if (i == focus) { g.setColor(UI.PRESSED); g.fillRect(0, y, w, ROW_H); }
-                UI.avatar(g, 40, y + ROW_H / 2, 25, c.name, false);
+                if (i == focus) { g.setColor(UI.focusBg()); g.fillRect(0, y, w, ROW_H); }
+                UI.avatar(g, AX, y + ROW_H / 2, AR, c.name, false);
+                int ny = y + UI.c(5, 12), ly = ny + UI.BOLD.getHeight() + UI.c(2, 14);
                 boolean missed = c.missed();
                 g.setFont(UI.BOLD);
                 g.setColor(missed ? UI.RED : UI.TEXT);
-                g.drawString(UI.fit(c.name, UI.BOLD, w - 80 - 60), 80, y + 12, Graphics.LEFT | Graphics.TOP);
-                UI.callArrow(g, 80, y + 42, true, missed ? UI.RED : UI.GREEN_DARK);
+                g.drawString(UI.fit(c.name, UI.BOLD, w - TX - 60), TX, ny, Graphics.LEFT | Graphics.TOP);
+                UI.callArrow(g, TX, ly + 4, true, missed ? UI.RED : UI.GREEN_DARK);
                 g.setFont(UI.SMALL);
                 g.setColor(UI.GRAY);
                 String when = UI.listTime(c.ts);
                 if (when.indexOf(':') < 0) when += ", " + UI.hm(c.ts);
-                g.drawString((c.video ? "Video  " : "") + when + ("rejected".equals(c.state) ? "  (declined)" : ""), 98, y + 40, Graphics.LEFT | Graphics.TOP);
-                if (c.phone.length() > 0) UI.drawIcon(g, "phone_g", w - 32, y + ROW_H / 2);
+                g.drawString((c.video ? "Video  " : "") + when + ("rejected".equals(c.state) ? "  (declined)" : ""), TX + 18, ly + 2, Graphics.LEFT | Graphics.TOP);
+                if (c.phone.length() > 0) UI.drawIcon(g, "phone_g", w - UI.c(20, 32), y + ROW_H / 2);
                 g.setColor(UI.LIGHT_GRAY);
-                g.drawLine(80, y + ROW_H - 1, w, y + ROW_H - 1);
+                g.drawLine(TX, y + ROW_H - 1, w, y + ROW_H - 1);
             }
         }
     }
@@ -140,7 +164,7 @@ final class ChatList extends Screen {
         g.setColor(UI.GRAY);
         Vector lines = UI.wrap(text, UI.TEXTF, w - 60);
         for (int i = 0; i < lines.size(); i++)
-            g.drawString((String) lines.elementAt(i), w / 2, top + 60 + i * (UI.TEXTF.getHeight() + 2), Graphics.HCENTER | Graphics.TOP);
+            g.drawString((String) lines.elementAt(i), w / 2, top + UI.c(20, 60) + i * (UI.TEXTF.getHeight() + 2), Graphics.HCENTER | Graphics.TOP);
     }
 
     // ------------------------------------------------------------------ input
@@ -174,7 +198,7 @@ final class ChatList extends Screen {
         if (t == tab) return;
         tab = t;
         scrollY = 0;
-        focus = -1;
+        focus = UI.KEYPAD ? 0 : -1;
         if (t == 1 && m.missedCalls > 0) { m.missedCalls = 0; m.saveCalls(); }
         repaint();
     }
@@ -184,20 +208,70 @@ final class ChatList extends Screen {
         int n = rows();
         if (n == 0) return false;
         focus = dir == UP ? Math.max(0, focus - 1) : Math.min(n - 1, focus + 1);
+        reveal();
+        return true;
+    }
+
+    private void reveal() {
         int y = focus * ROW_H, vh = viewBottom() - viewTop();
         if (y < scrollY) scrollY = y;
         if (y + ROW_H > scrollY + vh) scrollY = y + ROW_H - vh;
-        return true;
     }
 
     void fire() { if (focus >= 0) open(focus, false); }
 
+    /** Green key: call back the focused call, or phone the focused chat's number. */
+    void callKey() {
+        if (focus < 0) return;
+        String phone = "";
+        if (tab == 1) { synchronized (m.calls) { if (focus < m.calls.size()) phone = ((CallEntry) m.calls.elementAt(focus)).phone; } }
+        else { synchronized (m.chats) { if (focus < m.chats.size()) phone = ((Chat) m.chats.elementAt(focus)).phone(); } }
+        if (phone.length() == 0) toast("No phone number for this one");
+        else if (!m.dial(phone)) toast("Can't start a call");
+    }
+
+    /** Typing on the QWERTY keyboard jumps to the first chat whose name starts with what was typed. */
+    boolean typed(int ch) {
+        if (tab != 0 || ch < 32) return false;
+        long t = System.currentTimeMillis();
+        jump = (t - jumpAt < 1500 ? jump : "") + (char) ch;
+        jumpAt = t;
+        String q = jump.toLowerCase();
+        synchronized (m.chats) {
+            for (int i = 0; i < m.chats.size(); i++) {
+                if (((Chat) m.chats.elementAt(i)).name.toLowerCase().startsWith(q)) { focus = i; reveal(); break; }
+            }
+        }
+        new Thread(new Runnable() { public void run() { Util.sleep(1600); repaint(); } }).start();
+        return true;
+    }
+
     void back() { m.hide(); }
 
-    String[] menuItems() { return new String[] { "Contacts", "New chat by number", "Refresh", "Settings", "Run in background", "Exit" }; }
+    void keysOn() { if (focus < 0) focus = 0; }
+
+    String[] menuItems() {
+        java.util.Vector v = new java.util.Vector();
+        if (MsgPopup.count() > 0) v.addElement(ChatScreen.NEW_MSGS + " (" + MsgPopup.count() + ")");
+        if (focus >= 0 && focus < rows()) v.addElement(tab == 0 ? "Open chat" : "Open");
+        v.addElement("New chat");
+        v.addElement("New chat by number");
+        v.addElement(tab == 0 ? "Calls" : "Chats");
+        v.addElement("Refresh");
+        v.addElement("Settings");
+        v.addElement("Run in background");
+        v.addElement("Exit");
+        String[] a = new String[v.size()];
+        v.copyInto(a);
+        return a;
+    }
 
     void menuChosen(String s) {
-        if ("Contacts".equals(s)) m.newChat();
+        if (s.startsWith(ChatScreen.NEW_MSGS)) MsgPopup.popUp(m);
+        else if (s.startsWith("Open")) fire();
+        else if ("Calls".equals(s)) setTab(1);
+        else if ("Chats".equals(s)) setTab(0);
+        else if ("New chat".equals(s)) m.newChat();
         else if ("New chat by number".equals(s)) m.newChatByNumber();
         else if ("Refresh".equals(s)) m.refresh();
         else if ("Settings".equals(s)) m.showSettings();

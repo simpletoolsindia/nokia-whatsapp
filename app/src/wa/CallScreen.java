@@ -80,6 +80,7 @@ final class CallScreen extends Screen implements Runnable {
     private String[] labels() { return live() ? new String[] { "Decline", "Reply", "Call back" } : new String[] { "Close", "Message", "Call back" }; }
 
     void draw(Graphics g, int w, int h) {
+        if (UI.COMPACT) { drawCompact(g, w, bottom()); return; }
         g.setColor(UI.TEAL);
         g.fillRect(0, 0, w, h);
         g.setColor(0x0A4A43);
@@ -131,6 +132,66 @@ final class CallScreen extends Screen implements Runnable {
             g.drawString(l[i], cx, by + 38, Graphics.HCENTER | Graphics.TOP);
         }
     }
+
+    private String subLine() {
+        if (live()) return "Ringing" + "...".substring(0, (int) ((System.currentTimeMillis() / 400) % 4));
+        return "missed".equals(state) ? "Missed call  " + UI.hm(started / 1000)
+            : "rejected".equals(state) ? "Declined" : "accepted".equals(state) ? "Answered on another device" : "Call ended";
+    }
+
+    /** E72 (320x240): avatar left, caller details right, three round actions above the softkeys. */
+    private void drawCompact(Graphics g, int w, int h) {
+        g.setColor(UI.TEAL);
+        g.fillRect(0, 0, w, h);
+        int split = h * 55 / 100;
+        g.setColor(0x0A4A43);
+        g.fillRect(0, split, w, h - split);
+        int ar = Math.min(36, split / 2 - 12), ax = 14 + ar, ay = split / 2;
+        if (live()) {
+            int p = (int) ((System.currentTimeMillis() / 100) % 10);
+            g.setColor(UI.TEAL_LIGHT);
+            g.drawArc(ax - ar - p, ay - ar - p, (ar + p) * 2, (ar + p) * 2, 0, 360);
+        }
+        UI.avatar(g, ax, ay, ar, name, false);
+        int tx = ax + ar + 18, tw = w - tx - 6, y = Math.max(4, ay - (UI.SMALL.getHeight() * 2 + UI.BOLD.getHeight() + UI.TEXTF.getHeight()) / 2);
+        g.setFont(UI.SMALL);
+        g.setColor(UI.HEADER_SUB);
+        g.drawString("WhatsApp " + (video ? "video" : "voice") + " call", tx, y, Graphics.LEFT | Graphics.TOP);
+        y += UI.SMALL.getHeight() + 1;
+        g.setFont(UI.BOLD);
+        g.setColor(0xFFFFFF);
+        g.drawString(UI.fit(name, UI.BOLD, tw), tx, y, Graphics.LEFT | Graphics.TOP);
+        y += UI.BOLD.getHeight() + 1;
+        g.setFont(UI.TEXTF);
+        g.setColor(UI.HEADER_SUB);
+        g.drawString(UI.fit(subLine(), UI.TEXTF, tw), tx, y, Graphics.LEFT | Graphics.TOP);
+        y += UI.TEXTF.getHeight() + 1;
+        if (phone.length() > 0) { g.setFont(UI.SMALL); g.drawString("+" + phone, tx, y, Graphics.LEFT | Graphics.TOP); }
+        if (live()) {
+            g.setFont(UI.SMALL);
+            g.setColor(UI.HEADER_SUB);
+            g.drawString("Can't answer here - green key: call back", w / 2, split + 3, Graphics.HCENTER | Graphics.TOP);
+        }
+        String[] l = labels();
+        int r = 20, by = h - UI.SMALL.getHeight() - 6 - r;
+        for (int i = 0; i < 3; i++) {
+            int cx = w * (2 * i + 1) / 6;
+            if (i == focus) UI.circle(g, cx, by, r + 5, 0x2A6F66);
+            int col = i == 0 ? (live() ? UI.RED : 0x546E7A) : i == 1 ? 0xFFFFFF : UI.GREEN;
+            if (i == 2 && phone.length() == 0) col = 0x546E7A;
+            UI.circle(g, cx, by, r, col);
+            if (i == 0) { if (live()) UI.drawIcon(g, "hangup_big", cx, by); else UI.cross(g, cx, by, 0xFFFFFF); }
+            else if (i == 1) UI.drawIcon(g, "chat_big", cx, by);
+            else UI.drawIcon(g, "phone_big", cx, by);
+            g.setFont(UI.SMALL);
+            g.setColor(0xFFFFFF);
+            g.drawString(l[i], cx, by + r + 2, Graphics.HCENTER | Graphics.TOP);
+        }
+    }
+
+    boolean busy() { return true; }
+
+    void callKey() { callBack(); }
 
     // ------------------------------------------------------------------ actions
     void tap(int x, int y) {

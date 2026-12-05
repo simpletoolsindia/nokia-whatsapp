@@ -42,6 +42,9 @@ services:
       - SESSION_NAME=personal
       - HOOK_URL=http://bridge:8260/hook
       - ALLOW_REMOTE_PAIR=1
+      # login for the help/admin web pages (not the phone API) — set in .env, never commit it
+      - WEB_USER=${WEB_USER:-}
+      - WEB_PASS=${WEB_PASS:-}
       # guaranteed-notification SMS fallback (see README) — set these in .env
       - SMS_URL=${SMS_URL:-}
       - SMS_USER=${SMS_USER:-}
